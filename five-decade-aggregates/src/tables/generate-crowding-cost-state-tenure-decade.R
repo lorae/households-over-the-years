@@ -1,10 +1,11 @@
 # generate-crowding-cost-state-tenure-decade.R
 #
 # Aggregates by state x decade x tenure (owner/renter):
+#   - Mean persons per bedroom (ppbr), HHWT-weighted (household-level via PERNUM == 1)
 #   - Mean persons per bedroom (ppbr), PERWT-weighted (person-level)
 #   - Mean annual housing cost in 2020$, HHWT-weighted (household-level via PERNUM == 1)
 #       * owners:  owncost_2020 * 12       (owncost_2020 is precomputed in ipums_person)
-#       * renters: RENT * inflator_2020 * 12   (inflated inline; RENT not precomputed)
+#       * renters: RENT * inflator_2020 * 12   (inflated inline)
 #
 # Inputs:
 # - data/five-decade-db/ipums.duckdb (table: ipums_person)
@@ -13,6 +14,7 @@
 #
 # Outputs:
 # - five-decade-aggregates/output/raw/ppbr_state_tenure_decade.csv
+# - five-decade-aggregates/output/raw/ppbr_person_state_tenure_decade.csv
 # - five-decade-aggregates/output/raw/crowded_state_tenure_decade.csv
 # - five-decade-aggregates/output/raw/housing_cost_state_tenure_decade.csv
 
@@ -128,7 +130,7 @@ dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # ================================
 # Mean persons per bedroom (ppbr) by state x year x tenure
-# (PERWT, person-level; matches generate-crowding-state-decade.R conventions)
+# HHWT, household-level (PERNUM == 1)
 # ================================
 
 ppbr_base <- tbl(con, "ipums_person") |>
@@ -151,6 +153,33 @@ ppbr_state_tenure_decade <- crosstab_mean(
 write_csv(
   ppbr_state_tenure_decade,
   file.path(out_dir, "ppbr_state_tenure_decade.csv")
+)
+
+# ================================
+# Mean persons per bedroom (ppbr) by state x year x tenure
+# PERWT, person-level (all persons in households; matches
+# generate-crowding-state-decade.R conventions)
+# ================================
+
+ppbr_person_base <- tbl(con, "ipums_person") |>
+  filter(GQ %in% c(0L, 1L, 2L), OWNERSHP %in% c(1L, 2L)) |>
+  mutate(tenure = if_else(OWNERSHP == 1L, "owner", "renter"))
+
+ppbr_person_state_tenure_decade <- crosstab_mean(
+  data = ppbr_person_base,
+  value = "ppbr",
+  wt_col = "PERWT",
+  group_by = c("STATEFIP", "YEAR", "tenure")
+) |>
+  collect() |>
+  clean_years() |>
+  rename(mean_ppbr = weighted_mean) |>
+  add_state_names(include_groups = TRUE) |>
+  arrange(YEAR, tenure, state_name)
+
+write_csv(
+  ppbr_person_state_tenure_decade,
+  file.path(out_dir, "ppbr_person_state_tenure_decade.csv")
 )
 
 # ================================
