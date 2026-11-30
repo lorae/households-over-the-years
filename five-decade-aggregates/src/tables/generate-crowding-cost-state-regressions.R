@@ -63,4 +63,58 @@ specs <- tribble(
 
 # ----- Step 4: Fit each specification x tenure x year ----- #
 # Slope and SE are rescaled to "ppbr per $10,000" (cost is in 5-digit $)
+run_regression <- function(crowding_type, state_weights, tenure_type, year) {
+  df <- reg_data |>
+    filter(crowding == crowding_type, tenure == tenure_type, YEAR == year)
+
+  if (state_weights == "equal") {
+    df$wt <- 1
+  } else {
+    df$wt <- df$weighted_count
+  }
+
+  fit <- lm(mean_ppbr ~ mean_annual_cost_2020, data = df, weights = wt)
+
+  tibble(
+    crowding = crowding_type,
+    state_weights = state_weights,
+    tenure = tenure_type,
+    YEAR = year,
+    n_states = nrow(df),
+    slope_per_10k = coef(fit)[["mean_annual_cost_2020"]] * 1e4,
+    se_per_10k = summary(fit)$coefficients["mean_annual_cost_2020", "Std. Error"] * 1e4,
+    r2 = summary(fit)$r.squared
+  )
+}
+
+regressions <- bind_rows(
+  # 1. household crowding, states weighted equally
+  run_regression("household", "equal", "owner", 1980),
+  run_regression("household", "equal", "owner", 2020),
+  run_regression("household", "equal", "renter", 1980),
+  run_regression("household", "equal", "renter", 2020),
+  # 2. person crowding, states weighted equally
+  run_regression("person", "equal", "owner", 1980),
+  run_regression("person", "equal", "owner", 2020),
+  run_regression("person", "equal", "renter", 1980),
+  run_regression("person", "equal", "renter", 2020),
+  # 3. household crowding, states weighted by households
+  run_regression("household", "households", "owner", 1980),
+  run_regression("household", "households", "owner", 2020),
+  run_regression("household", "households", "renter", 1980),
+  run_regression("household", "households", "renter", 2020),
+  # 4. person crowding, states weighted by persons
+  run_regression("person", "persons", "owner", 1980),
+  run_regression("person", "persons", "owner", 2020),
+  run_regression("person", "persons", "renter", 1980),
+  run_regression("person", "persons", "renter", 2020)
+) |>
+  left_join(specs, by = c("crowding", "state_weights")) |>
+  relocate(spec)
+
+# ----- Step 5: Save ----- #
+write_csv(
+  regressions,
+  file.path(out_dir, "crowding_cost_state_regressions.csv")
+)
 
